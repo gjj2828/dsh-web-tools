@@ -81,7 +81,7 @@ dsh plugin --profile web add "github:gjj2828/dsh-web-tools#feat/responses-native
 | **模型内置搜索** | 在 `/v1/responses` 请求中启用服务商托管的 `web_search` 工具。 |
 | **Alpha Search** | 模型调用本地 `web_search` 时，插件向当前模型的 API 基址追加 `/alpha/search` 并单独发送 POST 请求。基址为 `https://example.com/v1` 时，请求路径为 `/v1/alpha/search`。 |
 
-后两种方式各自需要网关支持，服务商可能额外收费。Alpha Search 沿用当前模型的鉴权，发送会话 ID、模型名、搜索词与联网设置，不附加聊天记录。多条搜索词会分别发起请求。它接收 `output` 正文和可选的 `results` 来源列表。若网关拒绝请求，请检查权限或手动切回 Web Tools。插件不会自动将搜索词转发给其他搜索源。使用内网或 HTTP 网关时，请先在 Web Tools 中授权对应的主机和端口。
+后两种方式各自需要网关支持，服务商可能额外收费。Alpha Search 沿用当前模型的鉴权，发送会话 ID、模型名、搜索词与联网设置，不附加聊天记录。多条搜索词会分别发起请求。请求默认使用 `originator: codex_cli`、`allowed_callers: ["direct"]` 和 `search_context_size: "low"`。模型配置中显式指定的 `originator` 优先。为兼容要求 `input` 的网关，插件将本次搜索词同时写入 `commands.search_query` 和 `input`。它接收 `output` 正文和可选的 `results` 来源列表。若网关拒绝请求，请检查权限或手动切回 Web Tools。插件不会自动将搜索词转发给其他搜索源。使用内网或 HTTP 网关时，请先在 Web Tools 中授权对应的主机和端口。
 
 - **智能联网** 由模型按需搜索，**始终联网** 要求每轮联网查询，**关闭联网** 优先禁用联网。切换搜索方式仅影响 `web_search`，仍可用 `web_fetch` 和 `web_read` 读取网页。
 - 选择按会话保存，下一轮生效。切换到其他协议时自动使用 Web Tools，切回 Responses 时恢复原选择。会话卸载或 DSH 重启后恢复默认。

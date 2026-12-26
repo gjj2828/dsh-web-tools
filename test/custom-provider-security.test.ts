@@ -504,3 +504,37 @@ test("Security: transact falls back to authorized proxy when local DNS cannot re
     (err: unknown) => err instanceof TransportError && err.code === "destination-blocked",
   );
 });
+
+test("Security: pinned DNS works when Node requests a single address", async () => {
+  const net = await import("node:net");
+  const auto = net.getDefaultAutoSelectFamily();
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end('{"ok":true}');
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const port = (server.address() as { port: number }).port;
+  try {
+    net.setDefaultAutoSelectFamily(false);
+    const r = await transact({
+      url: `http://gateway.test:${port}/search`, method: "POST", body: "{}", headers: {},
+      label: "single address", trust: "authorized",
+      policy: { authorizations: [{ host: "gateway.test", port, allowPrivate: true, allowHttp: true }] },
+    }, { lookupAll: async () => [{ address: "127.0.0.1", family: 4 }] });
+    assert.deepEqual(r.json, { ok: true });
+  } finally {
+    net.setDefaultAutoSelectFamily(auto);
+    server.close();
+  }
+});
+
+test("Security: a network error containing 'blocked' is not a local authorization refusal", async () => {
+  await assert.rejects(transact({
+    url: "https://gateway.test/v1/alpha/search", method: "POST", body: "{}", headers: {},
+    label: "gateway", trust: "public", policy: { authorizations: [] },
+  }, {
+    lookupAll: async () => [{ address: "104.26.9.157", family: 4 }],
+    connect: () => { throw new Error("Connection blocked by proxy"); },
+  }), (err: unknown) => err instanceof TransportError && err.code === "network");
+});

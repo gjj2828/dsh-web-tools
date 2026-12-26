@@ -7,6 +7,11 @@ export declare class TransportError extends Error {
     readonly status?: number;
     constructor(code: TransportErrorCode, message: string, status?: number);
 }
+/** Keep policy refusals distinct from proxy and socket errors with similar text. */
+export declare class DestinationBlockedError extends TransportError {
+    readonly reason: "metadata" | "private" | "http" | "authority";
+    constructor(reason: DestinationBlockedError["reason"], message: string);
+}
 /** True for any transport failure (already classified — never re-wrap). */
 export declare function isTransportError(value: unknown): value is TransportError;
 /**

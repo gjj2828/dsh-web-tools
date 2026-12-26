@@ -30,7 +30,7 @@
  *
  * @module
  */
-import { isIP } from "node:net";
+import { isIP, type LookupFunction } from "node:net";
 import { lookup as dnsLookup } from "node:dns";
 import { connect as netConnect, type Socket } from "node:net";
 import { connect as tlsConnect, type TLSSocket } from "node:tls";
@@ -59,6 +59,15 @@ export class TransportError extends Error {
     this.name = "TransportError";
     this.code = code;
     if (status !== undefined) this.status = status;
+  }
+}
+
+/** Keep policy refusals distinct from proxy and socket errors with similar text. */
+export class DestinationBlockedError extends TransportError {
+  readonly reason: "metadata" | "private" | "http" | "authority";
+  constructor(reason: DestinationBlockedError["reason"], message: string) {
+    super("destination-blocked", message);
+    this.reason = reason;
   }
 }
 
@@ -340,15 +349,15 @@ export function assertAddressAllowed(address: string, allowPrivate: boolean): vo
   // blocked. Even with explicit allowPrivate authorization, no search provider
   // is ever permitted to reach cloud instance metadata or link-local endpoints.
   if (isCloudMetadataOrLinkLocal(address)) {
-    throw new TransportError(
-      "destination-blocked",
+    throw new DestinationBlockedError(
+      "metadata",
       `Access to cloud metadata or link-local address ${address} is strictly forbidden`,
     );
   }
   if (allowPrivate) return;
   if (isPrivateOrRestrictedIp(address)) {
-    throw new TransportError(
-      "destination-blocked",
+    throw new DestinationBlockedError(
+      "private",
       `Resolved address ${address} is private, loopback, or link-local and this destination is not authorized for it`,
     );
   }
@@ -512,8 +521,8 @@ export async function transact(
       ? isLoopbackHost(parsed.hostname)
       : (policy.allowPublicHttp === true || isAuthorizedHttp);
     if (!allowed) {
-      throw new TransportError(
-        "destination-blocked",
+      throw new DestinationBlockedError(
+        "http",
         "Plain http:// endpoints are only allowed for loopback defaults or an explicitly authorized target",
       );
     }
@@ -521,7 +530,7 @@ export async function transact(
 
   // ---- 2. host authorization (before DNS) --------------------------------
   if (request.trust === "authorized" && !authorization) {
-    throw new TransportError("destination-blocked", `Destination "${parsed.hostname}:${port}" is not authorized`);
+    throw new DestinationBlockedError("authority", `Destination "${parsed.hostname}:${port}" is not authorized`);
   }
   if ((request.trust === "official" || request.trust === "authorized") && authorization?.allowHttp && parsed.protocol === "http:") {
     // explicit http grant for a non-loopback authorized target
@@ -642,9 +651,10 @@ export async function transact(
     if (isTransportError(err)) throw err;
     const cause = describeCause(err);
     if (signal.timedOut()) throw new TransportError("timeout", `${request.label} timed out (${cause})`);
-    // A rejected pinned connect surfaces here — surface the block, not a bare
-    // "fetch failed", so the UI can explain the denial.
-    if (isDestinationBlocked(cause)) throw new TransportError("destination-blocked", `${request.label}: ${cause}`);
+    // Fetch wraps connector failures. A proxy message containing "blocked"
+    // is not sufficient evidence that the local destination guard rejected it.
+    const denial = destinationDenial(err);
+    if (denial) throw denial;
     throw new TransportError("network", `${request.label} failed: ${cause}`);
   }
 
@@ -753,13 +763,15 @@ export async function createPinnedDispatcher(options: {
   // ALPN, and HTTP/1.1 socket lifecycle handling while pinning DNS to options.address.
   let baseConnector: any;
   if (options.connect === defaultConnect && typeof undici.buildConnector === "function") {
-    baseConnector = undici.buildConnector({
-      lookup: (_hostname: string, _opts: any, cb: (err: Error | null, addresses: Array<{ address: string; family: number }>) => void) => {
-        const family = options.address.includes(":") ? 6 : 4;
-        cb(null, [{ address: options.address, family }]);
-      },
-      timeout: options.connectTimeoutMs,
-    });
+    // Node only requests an array when family auto-selection is active.
+    // Both callback signatures must return the same pre-approved address.
+    const lookup: LookupFunction = (_hostname, { all }, cb) => {
+      const address = options.address;
+      const family = isIP(address);
+      if (all) cb(null, [{ address, family }]);
+      else cb(null, address, family);
+    };
+    baseConnector = undici.buildConnector({ lookup, timeout: options.connectTimeoutMs });
   }
 
   const expectedHost = options.servername.trim().toLowerCase().replace(/^\[|\]$/g, "");
@@ -778,8 +790,8 @@ export async function createPinnedDispatcher(options: {
     const requestedHost = String(opts.hostname ?? expectedHost).trim().toLowerCase().replace(/^\[|\]$/g, "");
     const protocolMismatch = opts.protocol !== undefined && opts.protocol !== expectedProtocol;
     if (protocolMismatch || requestedHost !== expectedHost || !Number.isFinite(requestedPort) || requestedPort !== options.port) {
-      const err = new TransportError(
-        "destination-blocked",
+      const err = new DestinationBlockedError(
+        "authority",
         `Connection attempt for unapproved authority ${requestedHost}:${String(requestedPort)}`,
       );
       if (typeof cb === "function") cb(err, null);
@@ -897,9 +909,13 @@ function describeCause(err: unknown): string {
   return top;
 }
 
-/** True when a flattened error came from the destination guard. */
-function isDestinationBlocked(message: string): boolean {
-  return /unapproved authority|not authorized|private, loopback, or link-local|blocked/i.test(message);
+function destinationDenial(error: unknown): TransportError | undefined {
+  const seen = new Set<unknown>();
+  while (error instanceof Error && !seen.has(error)) {
+    if (isTransportError(error) && error.code === "destination-blocked") return error;
+    seen.add(error);
+    error = error.cause;
+  }
 }
 
 export function isLoopbackHost(hostname: string): boolean {

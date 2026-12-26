@@ -1,6 +1,6 @@
 /** Codex standalone search. Only the model's configured route can select a destination. */
 import {
-  assertEndpointUrl, findAuthorization, isLocalOrPrivateHost, isTransportError,
+  assertEndpointUrl, DestinationBlockedError, findAuthorization, isLocalOrPrivateHost, isTransportError,
   OUTBOUND_AUTHORIZATIONS, truncateUnicodeSafe,
 } from "./provider-transport.ts";
 import { normalizeResultUrl, type TransportFn } from "./providers/custom-compatible.ts";
@@ -96,6 +96,7 @@ export async function alphaSearch(
   const url = auth.baseUrl ? endpoint(auth.baseUrl) : configured;
   if (url.origin !== configured.origin) throw new Error("Alpha Search refused a different authentication origin.");
   const headers = mergeAlphaHeaders(
+    { originator: "codex_cli" },
     auth.apiKey ? { authorization: "Bearer " + auth.apiKey } : undefined, auth.headers,
     { accept: "application/json", "content-type": "application/json" },
   );
@@ -108,7 +109,9 @@ export async function alphaSearch(
     body: JSON.stringify({
       id: sessionId, model: target.model,
       commands: { search_query: [{ q: request.query }] },
-      settings: { external_web_access: true },
+      settings: { allowed_callers: ["direct"], external_web_access: true, search_context_size: "low" },
+      // Gateways may require a Responses-style input. Never attach session history.
+      input: [{ type: "message", role: "user", content: [{ type: "input_text", text: request.query }] }],
     }),
     trust: grant ? "authorized" : "public",
     policy: {
@@ -119,8 +122,14 @@ export async function alphaSearch(
   }).catch((error: unknown) => {
     signal?.throwIfAborted();
     const reason = isTransportError(error) ? error.code : "network";
-    if (reason === "destination-blocked") {
-      throw new Error("Alpha Search blocked. Check the Web Tools outbound authorization for this model endpoint.");
+    if (error instanceof DestinationBlockedError) {
+      const reason = {
+        http: "plain HTTP requires explicit outbound authorization",
+        private: "DNS resolved to a private or restricted address. Check DNS, proxy settings and private network authorization",
+        metadata: "cloud metadata and link-local addresses are forbidden",
+        authority: "connection authority does not match the approved host, protocol or port",
+      }[error.reason];
+      throw new Error("Alpha Search blocked for " + url.origin + ": " + reason + ".");
     }
     throw new Error("Alpha Search failed (" + reason + ").");
   });
