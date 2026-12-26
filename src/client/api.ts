@@ -110,6 +110,8 @@ export const api = {
   versionCheck: () => call<VersionCheckView>("version/check"),
   searchModeGet: (sessionId: string) => call<SearchModeView>("search-mode/get", { sessionId }),
   searchModeSet: (sessionId: string, mode: SearchMode) => call<SearchModeView>("search-mode/set", { sessionId, mode }),
+  nativeSearchSet: (sessionId: string, nativeSearch: boolean) =>
+    call<SearchModeView>("search-mode/set", { sessionId, nativeSearch }),
   providerOptionsSet: (provider: string, options: Record<string, unknown>) =>
     call<{ saved: true; options: any }>("provider-options/set", { provider, options }),
   providerOptionsReset: (provider: string) =>

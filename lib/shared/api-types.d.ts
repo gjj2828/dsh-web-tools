@@ -204,6 +204,8 @@ export declare function nextSearchMode(mode: SearchMode): SearchMode;
 /** The search-mode state surfaced to the client. */
 export interface SearchModeView {
     mode: SearchMode;
+    /** Omitted unless the current model supports the Responses request hook. */
+    nativeSearch?: boolean;
     /** True when there is currently a usable search provider (button gray-out). */
     available: boolean;
 }

@@ -65,6 +65,7 @@ const deps = {
     return {
       view: (sessionId) => ({ mode, available: true }),
       set: (sessionId, next) => { mode = next; return { mode, available: true }; },
+      setNative: (sessionId, nativeSearch) => ({ mode, available: true, nativeSearch }),
     };
   })(),
 };
@@ -335,6 +336,19 @@ test("search-mode/set toggles and persists, rejecting invalid modes", async () =
   const invalid = await call("search-mode/set", { sessionId: "sess-2", mode: "banana" });
   assert.equal(invalid.status, 500);
   assert.equal(invalid.body.ok, false);
+});
+
+test("search-mode/set accepts a separate native search preference without changing the mode", async () => {
+  const sessionId = "sess-responses";
+  const { body } = await call("search-mode/get", { sessionId });
+  for (const nativeSearch of [true, false]) {
+    const result = await call("search-mode/set", { sessionId, nativeSearch });
+    assert.deepEqual(result.body.value, { ...body.value, nativeSearch });
+  }
+  for (const invalid of [{ nativeSearch: "true" }, { nativeSearch: null }, { mode: "off", nativeSearch: true }]) {
+    const result = await call("search-mode/set", { sessionId, ...invalid });
+    assert.equal(result.body.ok, false);
+  }
 });
 
 test("social-posts/recent returns formatted recent social posts", async () => {

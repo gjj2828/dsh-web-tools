@@ -53,6 +53,7 @@ export interface RouteDeps {
     searchMode?: {
         view(sessionId: string): SearchModeView;
         set(sessionId: string, mode: SearchMode): SearchModeView;
+        setNative(sessionId: string, enabled: boolean): SearchModeView;
     };
     /** Credential refs owned by one source (built-in or custom). */
     sourceRefs?: (sourceId: string) => CustomCredentialRefs | undefined;

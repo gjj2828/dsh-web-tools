@@ -157,6 +157,7 @@ export interface RouteDeps {
   searchMode?: {
     view(sessionId: string): SearchModeView;
     set(sessionId: string, mode: SearchMode): SearchModeView;
+    setNative(sessionId: string, enabled: boolean): SearchModeView;
   };
   // ---- Issue #9: custom search sources -----------------------------------
   /** Credential refs owned by one source (built-in or custom). */
@@ -649,12 +650,16 @@ async function handleSearchModeGet(deps: RouteDeps, payload: unknown) {
 }
 
 async function handleSearchModeSet(deps: RouteDeps, payload: unknown) {
-  const p = (payload ?? {}) as { sessionId?: unknown; mode?: unknown };
+  const p = (payload ?? {}) as { sessionId?: unknown; mode?: unknown; nativeSearch?: unknown };
   const sessionId = String(p.sessionId ?? "");
   const mode = p.mode;
   if (!sessionId) throw new Error("missing sessionId");
-  if (mode !== "auto" && mode !== "required" && mode !== "off") throw new Error("invalid mode");
   if (!deps.searchMode) throw new Error("search-mode runtime unavailable");
+  if (p.nativeSearch !== undefined) {
+    if (typeof p.nativeSearch !== "boolean" || mode !== undefined) throw new Error("invalid nativeSearch");
+    return deps.searchMode.setNative(sessionId, p.nativeSearch);
+  }
+  if (mode !== "auto" && mode !== "required" && mode !== "off") throw new Error("invalid mode");
   return deps.searchMode.set(sessionId, mode);
 }
 

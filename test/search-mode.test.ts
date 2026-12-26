@@ -402,6 +402,9 @@ function turnState(overrides: Partial<TurnState> = {}): TurnState {
   return {
     turn: 1,
     required: true,
+    disabled: false,
+    nativeRequested: false,
+    nativeSearch: false,
     webSearchCompleted: false,
     webSearchSucceeded: false,
     webFetchCompleted: false,

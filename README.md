@@ -54,11 +54,8 @@ Connecting an AI agent to the web usually runs into four practical headaches:
 ### Option 1: Use inside DeepSeek Harness (DSH)
 
 ```bash
-# Install the plugin
-dsh plugin --profile web add github:A3Boy/dsh-web-tools
-
-# Update to the latest version later
-dsh plugin --profile web update dsh-web-tools
+# Install this fork's Responses search branch
+dsh plugin --profile web add "github:gjj2828/dsh-web-tools#feat/responses-native-search"
 ```
 
 Restart `dsh web` and open **Settings → Web Search** in the sidebar:
@@ -73,6 +70,16 @@ Restart `dsh web` and open **Settings → Web Search** in the sidebar:
   - **Always**: Enforces at least one web tool call before finishing each turn.
   - **Off**: Hides web tools from the session and blocks calls at the tool gate (your chosen mode is preserved when resuming past sessions).
 - **Target social platforms**: Prefix a query with `小红书:` or `X:` (for example, `X: SQLite WAL benchmark`) to route through your local platform session (**use a secondary account and low frequency for Xiaohongshu**).
+
+#### Built-in search for Responses models
+
+Select a model using `openai-responses`, open the search mode menu in the composer, and check **Use built-in model search**. You can use it without a separate plugin or third-party search key. The endpoint and model must support hosted `web_search`. The model provider controls pricing and quotas.
+
+- The box starts unchecked. Unchecking it or switching to another protocol restores Web Tools routing, fallback, and social search.
+- **Smart** lets the model decide when to search. **Always** requires a lookup each turn. **Off** takes priority and disables web access. Only `web_search` changes providers. The existing `web_fetch` and `web_read` tools remain available when web access is on.
+- Each session reads its own preference at the start of each turn. Switching back to Responses restores that preference until the session unloads or DSH restarts.
+
+The checkbox appears only for compatible DSH pi-ai adapters and protocols. If a gateway rejects hosted search, uncheck the box to use Web Tools again. This integration draws on [Xujiayao/dsh-openai-responses-search](https://github.com/Xujiayao/dsh-openai-responses-search).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/A3Boy/dsh-web-tools/main/assets/searchOrderAndRouting.png" width="860" alt="Search source ordering and routing settings" />

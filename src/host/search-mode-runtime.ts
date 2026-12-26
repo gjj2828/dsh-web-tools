@@ -25,6 +25,7 @@
 import type { WebToolsContext, WebToolsCommandDefinition, WebToolsCommandInvocation, WebToolsCommandResult } from "./context-types.ts";
 import type { SearchMode, SearchModeView } from "../shared/api-types.ts";
 import { nextSearchMode } from "../shared/api-types.ts";
+import type { ModelSelection } from "./responses-search.ts";
 
 /** The two user-facing modes. */
 export type { SearchMode };
@@ -35,6 +36,9 @@ export interface TurnState {
   required: boolean;
   /** True when this turn runs with web search switched OFF (tools withheld). */
   disabled: boolean;
+  /** Preference frozen for this turn, rechecked against each step's model. */
+  nativeRequested: boolean;
+  nativeSearch: boolean;
   webSearchCompleted: boolean;
   webSearchSucceeded: boolean;
   webFetchCompleted: boolean;
@@ -104,6 +108,7 @@ export class SearchModeRuntime {
   private readonly modes = new Map<string, SearchMode>();
   private readonly explicitModes = new Set<string>();
   private readonly turns = new Map<string, TurnState>();
+  private readonly nativeSessions = new Set<string>();
   private readonly searchAvailable: () => boolean;
 
   constructor(searchAvailable: () => boolean = () => true) {
@@ -118,6 +123,11 @@ export class SearchModeRuntime {
     this.explicitModes.add(sessionId);
     if (mode === "auto") this.modes.delete(sessionId);
     else this.modes.set(sessionId, mode);
+  }
+
+  setNativeSearch(sessionId: string, enabled: boolean): void {
+    if (enabled) this.nativeSessions.add(sessionId);
+    else this.nativeSessions.delete(sessionId);
   }
 
   /**
@@ -155,6 +165,8 @@ export class SearchModeRuntime {
       turn,
       required: this.getMode(sessionId) === "required",
       disabled: this.isOff(sessionId),
+      nativeRequested: this.nativeSessions.has(sessionId),
+      nativeSearch: false,
       webSearchCompleted: false,
       webSearchSucceeded: false,
       webFetchCompleted: false,
@@ -198,10 +210,16 @@ export class SearchModeRuntime {
     this.modes.delete(sessionId);
     this.explicitModes.delete(sessionId);
     this.turns.delete(sessionId);
+    this.nativeSessions.delete(sessionId);
   }
 
-  view(sessionId: string): SearchModeView {
-    return { mode: this.getMode(sessionId), available: this.available() };
+  view(sessionId: string, supportsNative = false): SearchModeView {
+    const nativeSearch = supportsNative && this.nativeSessions.has(sessionId);
+    return {
+      mode: this.getMode(sessionId),
+      available: nativeSearch || this.available(),
+      ...(supportsNative && { nativeSearch }),
+    };
   }
 }
 
@@ -209,6 +227,10 @@ export class SearchModeRuntime {
 export interface SearchModeRuntimeDeps {
   /** True when a usable search provider exists (from the plugin's provider). */
   searchAvailable: () => boolean;
+  nativeSearch?: {
+    supports(sessionId: string): boolean;
+    prepare(selection?: ModelSelection): boolean;
+  };
 }
 
 /**
@@ -223,7 +245,7 @@ export interface SearchModeRuntimeDeps {
  */
 export interface SearchModeMessages {
   /** Step 1 (once per turn): the compact research policy. */
-  required(): unknown;
+  required(nativeSearch?: boolean): unknown;
   /** Step 1 (once per turn): search is allowed on demand (default mode). */
   auto(): unknown;
   /** Step 1 (once per turn): web search is switched off for this session. */
@@ -283,7 +305,7 @@ export function createSearchModeMessages(
     return requiredSearchText(enabled);
   };
   return {
-    required: () => snapshot(policyText(), "web-search-mode"),
+    required: (native) => snapshot(native ? REQUIRED_SEARCH_TEXT_NO_PLATFORMS : policyText(), "web-search-mode"),
     auto: () => snapshot(SEARCH_AUTO_TEXT, "web-search-mode"),
     disabled: () =>
       createUserMessage({
@@ -354,7 +376,7 @@ export function searchModeStepMessage(
   history: readonly unknown[] = [],
 ): unknown | undefined {
   if (!state) return undefined;
-  if (state.required) return step === 1 ? messages.required() : undefined;
+  if (state.required) return step === 1 ? messages.required(state.nativeSearch) : undefined;
   const visibleMode = deriveModeFromHistory(history);
   if (state.disabled) {
     return step === 1 && visibleMode !== "off" ? messages.disabled() : undefined;
@@ -384,6 +406,7 @@ export const WEB_DISABLED_DENIAL =
   "Web search is switched OFF for this session, so this tool call was denied. Answer from the existing context and state what could not be verified.";
 interface ScopedAgent {
   id: string;
+  model?: { current(): ModelSelection | undefined };
   parentId?: string;
   parent?: { id?: string };
   kind?: string;
@@ -411,7 +434,7 @@ export function resolveParentAgentId(
  */
 export function installSearchModeRuntime(
   ctx: WebToolsContext,
-  _deps: SearchModeRuntimeDeps,
+  deps: SearchModeRuntimeDeps,
   runtime: SearchModeRuntime,
   messages: SearchModeMessages,
 ) {
@@ -505,20 +528,26 @@ export function installSearchModeRuntime(
       // Model inertia can still emit a call from history after a toggle; the
       // guard denies it before the body runs and cannot be re-allowed by a
       // later listener.
-      const stopGuard = resolveAgentTools()?.guard?.((execution) =>
-        isEffectivelyOff() && WEB_TOOL_NAMES.includes(execution.name) ? WEB_DISABLED_DENIAL : undefined,
-      );
+      const stopGuard = resolveAgentTools()?.guard?.((execution) => {
+        if (isEffectivelyOff() && WEB_TOOL_NAMES.includes(execution.name)) return WEB_DISABLED_DENIAL;
+        if (execution.name === "web_search" && runtime.getTurn(agent.id)?.nativeSearch) {
+          return "Use the model's native web search for this request.";
+        }
+      });
 
       const stopPreStep = agent.ctx.on(
         "agent/pre-step",
-        async (payload: { turn: number; step: number; signal?: AbortSignal }, next: () => Promise<unknown>) => {
+        async (payload: { turn: number; step: number; signal?: AbortSignal; modelSelection?: ModelSelection }, next: () => Promise<unknown>) => {
           const decision = await next();
           if (!decision || (decision as { kind?: string }).kind === "reject") return decision;
           if (payload.signal?.aborted) return decision;
           const rawState = runtime.beginTurn(agent.id, payload.turn);
-          const state = isEffectivelyOff()
+          const off = isEffectivelyOff();
+          rawState.nativeSearch = rawState.nativeRequested && !off && !rawState.disabled
+            && deps.nativeSearch?.prepare(payload.modelSelection ?? agent.model?.current()) === true;
+          const state = off
             ? { ...rawState, disabled: true, required: false }
-            : !hasVisibleWebTool() && rawState.required
+            : !rawState.nativeSearch && !hasVisibleWebTool() && rawState.required
               ? { ...rawState, required: false }
               : rawState;
           syncRestriction();
@@ -558,9 +587,9 @@ export function installSearchModeRuntime(
         "agent/turn-stopping",
         (payload: { turn: number; signal?: AbortSignal }) => {
           if (payload.signal?.aborted) return;
-          if (!hasVisibleWebTool()) return;
           const state = runtime.getTurn(agent.id);
           if (!state?.required || webResearchCompleted(state)) return;
+          if (isEffectivelyOff() || (!state.nativeSearch && !hasVisibleWebTool())) return;
           if (state.correctionCount === 0) {
             state.correctionCount += 1;
             agent.steer(messages.correction());
@@ -586,7 +615,7 @@ export function installSearchModeRuntime(
   });
 
   // ---- /search slash command (toggle, same Host state) ------
-  const offCommands = registerSearchCommands(ctx, runtime);
+  const offCommands = registerSearchCommands(ctx, runtime, deps.nativeSearch?.supports);
   return () => {
     onCreated?.();
     offCommands?.();
@@ -641,6 +670,7 @@ function formatModeChangedText(mode: SearchMode): string {
 export function registerSearchCommands(
   ctx: WebToolsContext,
   runtime: SearchModeRuntime,
+  supportsNative?: (id: string) => boolean,
 ): (() => void) | undefined {
   const commands = ctx.commands;
   if (!commands?.register) return undefined;
@@ -649,7 +679,7 @@ export function registerSearchCommands(
     name,
     description: "切换或查看联网搜索模式（支持 auto / on / off / status）",
     input: { hint: "[auto|on|off|status]" },
-    handler: (invocation: WebToolsCommandInvocation) => toggleCommandHandler(runtime, invocation),
+    handler: (invocation: WebToolsCommandInvocation) => toggleCommandHandler(runtime, invocation, supportsNative),
   });
   const a = commands.register(make("search"));
   off.push(a);
@@ -661,6 +691,7 @@ export function registerSearchCommands(
 function toggleCommandHandler(
   runtime: SearchModeRuntime,
   invocation: WebToolsCommandInvocation,
+  supportsNative?: (id: string) => boolean,
 ): WebToolsCommandResult {
   const id = String(invocation.agent?.id ?? "");
   if (!id) return { kind: "error", text: "no session" };
@@ -669,8 +700,8 @@ function toggleCommandHandler(
     return { kind: "error", text: "未知参数，用法：/search [auto|on|off|status]" };
   }
   if (parsed.kind === "status") {
-    const mode = runtime.getMode(id);
-    const avail = runtime.available() ? "可用" : "当前无可用搜索源";
+    const { mode, available, nativeSearch } = runtime.view(id, supportsNative?.(id));
+    const avail = nativeSearch ? "模型内置搜索" : available ? "可用" : "当前无可用搜索源";
     return {
       kind: "success",
       text: `当前联网模式：${formatModeStatusLabel(mode)}（搜索源状态：${avail}）\n用法：/search [auto|on|off|status]`,

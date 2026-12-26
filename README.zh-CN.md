@@ -54,14 +54,11 @@
 ### 方式一：在 DeepSeek Harness (DSH) 中安装
 
 ```bash
-# 安装插件
-dsh plugin --profile web add github:A3Boy/dsh-web-tools
-
-# 后续更新到最新版
-dsh plugin --profile web update dsh-web-tools
+# 安装这个 fork 的 Responses 搜索分支
+dsh plugin --profile web add "github:gjj2828/dsh-web-tools#feat/responses-native-search"
 ```
 
-安装完成后重启 `dsh web`，打开左侧 **设置 (Settings) → 网页搜索 (Web Search)**：
+安装完成后重启 `dsh web`。要使用 Web Tools 搜索源，打开左侧 **设置 (Settings) → 网页搜索 (Web Search)**：
 
 1. 点开你有的搜索源，填入 API Key（自建 SearXNG 默认不需要填 Key）。
 2. 如果想接国内接口（如智谱、博查），点击列表右上角 **「添加自定义搜索源」**，顶部选对应预设模板，填好 Key 点「测试搜索」即可保存。
@@ -73,6 +70,16 @@ dsh plugin --profile web update dsh-web-tools
   - **始终联网**：每轮回答前至少调用一次联网工具。
   - **关闭联网**：从当前会话彻底移除联网工具并拦截调用，适合纯本地保密对话（重开历史会话也会保留你上次设好的开关状态）。
 - **搜小红书 / X**：在问题前加 `小红书:` 或 `X:`（例如 `小红书: 京都三天两夜清静路线`），就会走本地社媒会话检索（**小红书请务必用小号、低频使用**）。
+
+#### 在 Responses 模型上使用内置搜索
+
+选择通过 `openai-responses` 接入的模型，点击输入框左下角的联网模式按钮，勾选 **使用模型内置搜索**。无需另装搜索插件或配置第三方搜索源。模型和端点都要支持原生 `web_search`，搜索费用和配额由模型服务商决定。
+
+- **默认不勾选**。取消勾选或切到其他协议时，继续使用 Web Tools 的搜索源、自动回退和社媒路由。
+- 勾选后，**智能联网** 由模型按需搜索，**始终联网** 要求每轮搜索，**关闭联网** 优先禁用联网。内置搜索仅替换 `web_search`，网页读取仍可使用 `web_fetch` 和 `web_read`。
+- 选项按会话生效，下一轮开始时读取。切回 Responses 模型会沿用当前会话的选择。会话卸载或 DSH 重启后默认不勾选。
+
+选项依赖 DSH 的 pi-ai 适配器。协议不匹配或适配器缺少所需接口时不显示。若兼容网关拒绝原生工具，取消勾选即可恢复原来的搜索方式。实现参考了 [Xujiayao/dsh-openai-responses-search](https://github.com/Xujiayao/dsh-openai-responses-search)。
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/A3Boy/dsh-web-tools/main/assets/searchOrderAndRouting.png" width="860" alt="搜索源顺序与并发策略设置" />

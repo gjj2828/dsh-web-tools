@@ -21,7 +21,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { GlobeIcon, WifiOffIcon, EarthIcon, ChevronDownIcon, CheckIcon } from "./lucide-icons.tsx";
-import { api, type SearchMode } from "./api.ts";
+import { api, type SearchMode, type SearchModeView } from "./api.ts";
 import { searchModeCss, adoptSearchModeStyles } from "./SearchModeButton.css.ts";
 
 /** Props the session-scoped seat supplies plus localized copy. */
@@ -32,6 +32,9 @@ interface Props {
   descriptions?: Record<SearchMode, string>;
   /** Heading inside the menu. */
   menuLabel?: string;
+  nativeLabel: string;
+  nativeDescription: string;
+  nativeShort: string;
   /** Shown instead of a mode name when no search provider is usable. */
   unavailableLabel?: string;
 }
@@ -65,10 +68,14 @@ export function SearchModeButton({
   labels = DEFAULT_LABELS,
   descriptions = DEFAULT_DESCRIPTIONS,
   menuLabel = "联网模式",
+  nativeLabel,
+  nativeDescription,
+  nativeShort,
   unavailableLabel = "没有可用的搜索源",
 }: Props) {
-  const [mode, setMode] = useState<SearchMode>();
-  const [available, setAvailable] = useState(true);
+  const [view, setView] = useState<SearchModeView>();
+  const { mode, available = true, nativeSearch } = view ?? {};
+  const canOpen = available || nativeSearch !== undefined;
   const [pending, setPending] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -97,8 +104,7 @@ export function SearchModeButton({
       .searchModeGet(sessionId)
       .then((view) => {
         if (generation.current !== current) return;
-        setMode(view.mode);
-        setAvailable(view.available);
+        setView(view);
       })
       .catch(() => {
         /* keep last known state */
@@ -110,7 +116,9 @@ export function SearchModeButton({
 
   useEffect(() => {
     generation.current += 1;
-    setMode(undefined);
+    pendingRef.current = inFlight.current = false;
+    setPending(false);
+    setView(undefined);
     setOpen(false);
     refresh();
 
@@ -123,6 +131,7 @@ export function SearchModeButton({
     window.addEventListener("focus", onVisible);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      generation.current += 1;
       clearInterval(interval);
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
@@ -156,7 +165,7 @@ export function SearchModeButton({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.altKey && (event.key === "s" || event.key === "S" || event.code === "KeyS")) {
         event.preventDefault();
-        if (!available || pending || loading) return;
+        if (!canOpen || pending || loading) return;
         const curIdx = MODES.indexOf(current);
         const nextMode = MODES[(curIdx + 1) % MODES.length];
         void choose(nextMode);
@@ -166,25 +175,27 @@ export function SearchModeButton({
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  const choose = async (next: SearchMode) => {
-    setOpen(false);
-    if (mode === undefined || pending || !available || next === mode) return;
-    const currentGeneration = generation.current;
-    const previous = mode;
+  const choose = async (next: SearchMode | boolean) => {
+    if (typeof next === "string") setOpen(false);
+    if (!view || pendingRef.current || !canOpen || next === mode) return;
+    // An earlier poll must not overwrite a newer choice after the POST settles.
+    const currentGeneration = ++generation.current;
+    inFlight.current = false;
 
     // Optimistic switch: the label flips immediately (no toast, no spinner).
     setPending(true);
     pendingRef.current = true;
-    setMode(next);
+    setView(typeof next === "boolean" ? { ...view, nativeSearch: next } : { ...view, mode: next });
 
     try {
-      const view = await api.searchModeSet(sessionId, next);
+      const updated = typeof next === "boolean"
+        ? await api.nativeSearchSet(sessionId, next)
+        : await api.searchModeSet(sessionId, next);
       if (generation.current !== currentGeneration) return;
-      setMode(view.mode);
-      setAvailable(view.available);
+      setView(updated);
     } catch {
       if (generation.current !== currentGeneration) return;
-      setMode(previous); // rollback on failure
+      setView(view); // rollback on failure
     } finally {
       if (generation.current === currentGeneration) {
         setPending(false);
@@ -193,7 +204,9 @@ export function SearchModeButton({
     }
   };
 
-  const shownLabel = !available ? unavailableLabel : labels[current];
+  const shownLabel = !canOpen ? unavailableLabel
+    : nativeSearch && current !== "off" ? `${labels[current]} · ${nativeShort}`
+    : !available && current !== "off" ? menuLabel : labels[current];
 
   return (
     <div className={searchModeCss.wrap} ref={wrapRef}>
@@ -204,13 +217,13 @@ export function SearchModeButton({
         data-open={open || undefined}
         data-loading={loading || undefined}
         data-pending={pending || undefined}
-        data-unavailable={!available || undefined}
+        data-unavailable={!canOpen || undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-busy={loading || pending || undefined}
         aria-label={shownLabel}
         title={open ? undefined : `${shownLabel} (Alt+S)`}
-        disabled={!available || loading || pending}
+        disabled={!canOpen || loading || pending}
         onMouseDown={(event) => {
           // Keep the textarea caret: opening the menu must not steal compose focus.
           event.preventDefault();
@@ -254,6 +267,29 @@ export function SearchModeButton({
               </button>
             );
           })}
+          {nativeSearch !== undefined && (
+            <>
+              <div className={searchModeCss.separator} role="separator" />
+              <button
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={nativeSearch}
+                className={searchModeCss.item}
+                disabled={pending || current === "off"}
+                onClick={() => void choose(!nativeSearch)}
+              >
+                <span className={searchModeCss.checkbox} aria-hidden>
+                  {nativeSearch && <CheckIcon size={14} />}
+                </span>
+                <span className={searchModeCss.itemText}>
+                  <span className={searchModeCss.itemLabel}>{nativeLabel}</span>
+                  <span className={searchModeCss.itemDescription}>
+                    {current === "off" ? descriptions.off : nativeDescription}
+                  </span>
+                </span>
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>

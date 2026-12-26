@@ -85,15 +85,25 @@ export function apply(ctx: any) {
   // Session-scoped: the seat supplies `sessionId` as a standard prop. Because
   // this slot exposes no `inject`, a thin wrapper forwards the sessionId along
   // with locale-localized copy (re-renders when the page language flips).
-  const SearchModeControl = (props: { sessionId: string }) => {
+  const SearchModeControl = (props: {
+    sessionId: string;
+    useProjection?: (key: "modelSelection") => { next?: { provider: string; model: string } | null } | undefined;
+  }) => {
     useSyncExternalStore(
       (cb) => ctx.locale.subscribe(cb),
       () => ctx.locale.getLocale().active,
     );
+    // Re-read host capabilities immediately on model changes. Older slots
+    // without projections still get the regular search-mode refresh.
+    const next = props.useProjection?.("modelSelection")?.next;
     return React.createElement(SearchModeButton, {
+      key: JSON.stringify([props.sessionId, next?.provider, next?.model]),
       sessionId: props.sessionId,
       unavailableLabel: t("searchModeUnavailable"),
       menuLabel: t("searchModeMenuLabel"),
+      nativeLabel: t("searchNativeLabel"),
+      nativeDescription: t("searchNativeDesc"),
+      nativeShort: t("searchNativeShort"),
       labels: {
         auto: t("searchModeAuto"),
         required: t("searchModeRequired"),

@@ -24,6 +24,8 @@ export declare const searchModeCss: {
     itemLabel: string;
     itemDescription: string;
     itemCheck: string;
+    separator: string;
+    checkbox: string;
 };
 /** Inject the stylesheet once (idempotent, HMR-safe). */
 export declare function adoptSearchModeStyles(): void;

@@ -172,6 +172,32 @@ const CSS = `
   height: 20px;
   color: var(--dsw-alias-label-primary);
 }
+.wt-sm-separator {
+  margin: 4px 8px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+}
+.wt-sm-item[role="menuitemcheckbox"] {
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+.wt-sm-item:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.wt-sm-checkbox {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 2px 1px;
+  border: 1px solid var(--dsw-alias-label-tertiary);
+  border-radius: 4px;
+}
+.wt-sm-item[aria-checked="true"] .wt-sm-checkbox {
+  background: var(--dsw-alias-state-business-primary);
+  border-color: transparent;
+  color: var(--dsw-alias-bg-layer-1);
+}
 
 /* Mobile: the composer row is an anonymous size container. Below 460px keep a
    30px icon-only affordance and drop the menu width constraint. */
@@ -214,6 +240,8 @@ export const searchModeCss = {
   itemLabel: "wt-sm-item-label",
   itemDescription: "wt-sm-item-description",
   itemCheck: "wt-sm-item-check",
+  separator: "wt-sm-separator",
+  checkbox: "wt-sm-checkbox",
 };
 
 /** Inject the stylesheet once (idempotent, HMR-safe). */

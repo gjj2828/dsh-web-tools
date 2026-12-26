@@ -45,6 +45,7 @@ export declare const api: {
     versionCheck: () => Promise<VersionCheckView>;
     searchModeGet: (sessionId: string) => Promise<SearchModeView>;
     searchModeSet: (sessionId: string, mode: SearchMode) => Promise<SearchModeView>;
+    nativeSearchSet: (sessionId: string, nativeSearch: boolean) => Promise<SearchModeView>;
     providerOptionsSet: (provider: string, options: Record<string, unknown>) => Promise<{
         saved: true;
         options: any;

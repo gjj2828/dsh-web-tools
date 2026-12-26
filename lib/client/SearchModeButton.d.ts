@@ -7,8 +7,11 @@ interface Props {
     descriptions?: Record<SearchMode, string>;
     /** Heading inside the menu. */
     menuLabel?: string;
+    nativeLabel: string;
+    nativeDescription: string;
+    nativeShort: string;
     /** Shown instead of a mode name when no search provider is usable. */
     unavailableLabel?: string;
 }
-export declare function SearchModeButton({ sessionId, labels, descriptions, menuLabel, unavailableLabel, }: Props): import("react").JSX.Element;
+export declare function SearchModeButton({ sessionId, labels, descriptions, menuLabel, nativeLabel, nativeDescription, nativeShort, unavailableLabel, }: Props): import("react").JSX.Element;
 export {};

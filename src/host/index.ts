@@ -32,6 +32,7 @@ import type { QuotaSnapshot } from "./quota.ts";
 import { mergePoolQuota } from "./quota.ts";
 import { fetchWithProxy, proxyStatus, proxyFromEnv, proxyFromSystem, getProxyDispatcher, shouldBypassProxy } from "./fetch-proxy.ts";
 import { installSearchModeRuntime, SearchModeRuntime, createSearchModeMessages } from "./search-mode-runtime.ts";
+import { createResponsesSearch } from "./responses-search.ts";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createProviderHealthStore } from "./provider-health.ts";
 import { createCachedSearchProvider, createCachedFetchProvider, runWithoutCache } from "./cached-web.ts";
@@ -764,11 +765,13 @@ export function apply(ctx: WebToolsContext, config?: unknown) {
     },
   );
   const searchModeRuntime = new SearchModeRuntime(() => routedSearchProvider.available());
+  const responses = createResponsesSearch(ctx, searchModeRuntime, () => readConfig().enabled !== false);
+  ctx.effect(() => responses.dispose, "dsh-web-tools: Responses native search");
   ctx.effect(
     () =>
       installSearchModeRuntime(
         ctx,
-        { searchAvailable: () => routedSearchProvider.available() },
+        { searchAvailable: () => routedSearchProvider.available(), nativeSearch: responses },
         searchModeRuntime,
         searchModeMessages,
       ),
@@ -776,11 +779,17 @@ export function apply(ctx: WebToolsContext, config?: unknown) {
   );
 
   // The routes expose the same runtime map to the button / slash commands.
+  const viewSearchMode = (id: string) => searchModeRuntime.view(id, responses.supports(id));
   const searchMode = {
-    view: (sessionId: string) => searchModeRuntime.view(sessionId),
+    view: viewSearchMode,
     set: (sessionId: string, mode: "auto" | "required" | "off") => {
       searchModeRuntime.setMode(sessionId, mode);
-      return searchModeRuntime.view(sessionId);
+      return viewSearchMode(sessionId);
+    },
+    setNative: (sessionId: string, enabled: boolean) => {
+      if (!responses.supports(sessionId)) throw new Error("Responses search unavailable for this model");
+      searchModeRuntime.setNativeSearch(sessionId, enabled);
+      return viewSearchMode(sessionId);
     },
   };
 
