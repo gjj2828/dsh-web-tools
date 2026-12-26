@@ -71,15 +71,21 @@ Restart `dsh web` and open **Settings → Web Search** in the sidebar:
   - **Off**: Hides web tools from the session and blocks calls at the tool gate (your chosen mode is preserved when resuming past sessions).
 - **Target social platforms**: Prefix a query with `小红书:` or `X:` (for example, `X: SQLite WAL benchmark`) to route through your local platform session (**use a secondary account and low frequency for Xiaohongshu**).
 
-#### Built-in search for Responses models
+#### Search methods for Responses models
 
-Select a model using `openai-responses`, open the search mode menu in the composer, and check **Use built-in model search**. You can use it without a separate plugin or third-party search key. The endpoint and model must support hosted `web_search`. The model provider controls pricing and quotas.
+Choose an `openai-responses` model and open **Search method** in the composer's search mode menu.
 
-- The box starts unchecked. Unchecking it or switching to another protocol restores Web Tools routing, fallback, and social search.
-- **Smart** lets the model decide when to search. **Always** requires a lookup each turn. **Off** takes priority and disables web access. Only `web_search` changes providers. The existing `web_fetch` and `web_read` tools remain available when web access is on.
-- Each session reads its own preference at the start of each turn. Switching back to Responses restores that preference until the session unloads or DSH restarts.
+| Method | Behavior |
+| --- | --- |
+| **Web Tools** (default) | Uses your configured sources, fallback order and social routing. |
+| **Built-in model search** | Enables the provider's hosted `web_search` tool in `/v1/responses`. |
+| **Alpha Search** | When the model calls the local `web_search` tool, the plugin posts a separate request to `/alpha/search` under the model's API base URL. For `https://example.com/v1` the path is `/v1/alpha/search`. |
 
-The checkbox appears only for compatible DSH pi-ai adapters and protocols. If a gateway rejects hosted search, uncheck the box to use Web Tools again. This integration draws on [Xujiayao/dsh-openai-responses-search](https://github.com/Xujiayao/dsh-openai-responses-search).
+Hosted and standalone search need separate gateway support and may incur extra charges. Alpha Search uses the selected model's credentials and sends the session ID, model, query and search settings without appending chat history. Each query makes one request. The plugin reads `output` and optional `results` links. If the request fails, check gateway permissions or choose Web Tools manually. Queries never fall back to other providers in Alpha mode. Authorize the host and port in Web Tools first for private networks or HTTP gateways.
+
+- **Smart** lets the model decide when to search. **Always** requires a lookup each turn. **Off** disables web access. Switching methods only affects `web_search`. The existing `web_fetch` and `web_read` tools remain available when web access is on.
+- Changes apply next turn in the current session. Other protocols use Web Tools. Switching back to Responses restores the preference until the session unloads or DSH restarts.
+- The selector appears only for compatible DSH pi-ai adapters and protocols. This integration draws on [Xujiayao/dsh-openai-responses-search](https://github.com/Xujiayao/dsh-openai-responses-search) and the [Codex standalone search protocol](https://github.com/openai/codex/blob/main/codex-rs/codex-api/src/search.rs).
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/A3Boy/dsh-web-tools/main/assets/searchOrderAndRouting.png" width="860" alt="Search source ordering and routing settings" />

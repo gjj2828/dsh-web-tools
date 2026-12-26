@@ -23,7 +23,8 @@
  * @module
  */
 import type { WebToolsContext } from "./context-types.ts";
-import type { SearchMode, SearchModeView } from "../shared/api-types.ts";
+import type { SearchBackend, SearchMode, SearchModeView } from "../shared/api-types.ts";
+import type { AlphaTarget } from "./alpha-search.ts";
 import type { ModelSelection } from "./responses-search.ts";
 /** The two user-facing modes. */
 export type { SearchMode };
@@ -34,7 +35,8 @@ export interface TurnState {
     /** True when this turn runs with web search switched OFF (tools withheld). */
     disabled: boolean;
     /** Preference frozen for this turn, rechecked against each step's model. */
-    nativeRequested: boolean;
+    requestedBackend: SearchBackend;
+    alphaSearch?: AlphaTarget;
     nativeSearch: boolean;
     webSearchCompleted: boolean;
     webSearchSucceeded: boolean;
@@ -69,12 +71,14 @@ export declare class SearchModeRuntime {
     private readonly modes;
     private readonly explicitModes;
     private readonly turns;
-    private readonly nativeSessions;
+    private readonly backends;
+    private readonly modeListeners;
     private readonly searchAvailable;
     constructor(searchAvailable?: () => boolean);
     getMode(sessionId: string): SearchMode;
     setMode(sessionId: string, mode: SearchMode): void;
-    setNativeSearch(sessionId: string, enabled: boolean): void;
+    onModeChange(listener: (id: string) => void): () => boolean;
+    setBackend(sessionId: string, backend: SearchBackend): void;
     /**
      * Seed the session's mode from durable session history when an agent is
      * created/resumed, unless the user already set a mode explicitly in memory.
@@ -110,9 +114,13 @@ export declare class SearchModeRuntime {
 export interface SearchModeRuntimeDeps {
     /** True when a usable search provider exists (from the plugin's provider). */
     searchAvailable: () => boolean;
-    nativeSearch?: {
+    responses?: {
         supports(sessionId: string): boolean;
         prepare(selection?: ModelSelection): boolean;
+        alphaTarget(selection?: ModelSelection): AlphaTarget | undefined;
+        currentAlpha(): {
+            sessionId: string;
+        } | undefined;
     };
 }
 /**
@@ -127,7 +135,7 @@ export interface SearchModeRuntimeDeps {
  */
 export interface SearchModeMessages {
     /** Step 1 (once per turn): the compact research policy. */
-    required(nativeSearch?: boolean): unknown;
+    required(providerSearch?: boolean): unknown;
     /** Step 1 (once per turn): search is allowed on demand (default mode). */
     auto(): unknown;
     /** Step 1 (once per turn): web search is switched off for this session. */

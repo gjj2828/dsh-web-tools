@@ -53,6 +53,7 @@ import type {
   ConfigView,
   CredentialsView,
   QuotaDescribeView,
+  SearchBackend,
   SearchMode,
   SearchModeView,
   TestProviderView,
@@ -76,6 +77,7 @@ export type {
   ProviderView,
   QuotaDescribeView,
   QuotaView,
+  SearchBackend,
   SearchMode,
   SearchModeView,
   TestProviderView,
@@ -110,8 +112,8 @@ export const api = {
   versionCheck: () => call<VersionCheckView>("version/check"),
   searchModeGet: (sessionId: string) => call<SearchModeView>("search-mode/get", { sessionId }),
   searchModeSet: (sessionId: string, mode: SearchMode) => call<SearchModeView>("search-mode/set", { sessionId, mode }),
-  nativeSearchSet: (sessionId: string, nativeSearch: boolean) =>
-    call<SearchModeView>("search-mode/set", { sessionId, nativeSearch }),
+  searchBackendSet: (sessionId: string, backend: SearchBackend) =>
+    call<SearchModeView>("search-mode/set", { sessionId, backend }),
   providerOptionsSet: (provider: string, options: Record<string, unknown>) =>
     call<{ saved: true; options: any }>("provider-options/set", { provider, options }),
   providerOptionsReset: (provider: string) =>

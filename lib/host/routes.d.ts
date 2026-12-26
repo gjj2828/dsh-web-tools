@@ -13,7 +13,7 @@
 import type { WebToolsContext, WebToolsHttpRequest } from "./context-types.ts";
 import { type PoolEntry } from "./pool.ts";
 import type { QuotaSnapshot } from "./quota.ts";
-import type { SearchMode, SearchModeView, VersionCheckView } from "../shared/api-types.ts";
+import type { SearchBackend, SearchMode, SearchModeView, VersionCheckView } from "../shared/api-types.ts";
 import { type CustomCredentialRefs, type CustomSourceTestView } from "../shared/custom-provider-types.ts";
 import { type LookupAllFn } from "./provider-transport.ts";
 import type { SpecializedSourceRegistry } from "./sources/registry.ts";
@@ -53,7 +53,7 @@ export interface RouteDeps {
     searchMode?: {
         view(sessionId: string): SearchModeView;
         set(sessionId: string, mode: SearchMode): SearchModeView;
-        setNative(sessionId: string, enabled: boolean): SearchModeView;
+        setBackend(sessionId: string, backend: SearchBackend): SearchModeView;
     };
     /** Credential refs owned by one source (built-in or custom). */
     sourceRefs?: (sourceId: string) => CustomCredentialRefs | undefined;

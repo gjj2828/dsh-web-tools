@@ -16,7 +16,7 @@ import { createSearchProvider, createFetchProvider, createPoolStore, PROVIDER_ID
 import { registerRoutes } from "./routes.ts";
 import { Stats } from "./stats.ts";
 import { CURRENT_VERSION, compareVersions } from "../shared/version.ts";
-import type { VersionCheckView } from "../shared/api-types.ts";
+import type { SearchBackend, VersionCheckView } from "../shared/api-types.ts";
 import { buildPool, selectIndex, markUsed, markUnhealthy, resetHealth } from "./pool.ts";
 import { credRefOf, getProvider, PROVIDER_LIST, quotaOf } from "./providers/index.ts";
 import { seedBraveQuota, setBraveQuotaPersist } from "./providers/brave.ts";
@@ -32,6 +32,7 @@ import type { QuotaSnapshot } from "./quota.ts";
 import { mergePoolQuota } from "./quota.ts";
 import { fetchWithProxy, proxyStatus, proxyFromEnv, proxyFromSystem, getProxyDispatcher, shouldBypassProxy } from "./fetch-proxy.ts";
 import { installSearchModeRuntime, SearchModeRuntime, createSearchModeMessages } from "./search-mode-runtime.ts";
+import { alphaSearch } from "./alpha-search.ts";
 import { createResponsesSearch } from "./responses-search.ts";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { createProviderHealthStore } from "./provider-health.ts";
@@ -368,7 +369,23 @@ export function apply(ctx: WebToolsContext, config?: unknown) {
       return toRoutedSearchResponse(outcome, { target: "dsh" });
     },
   };
-  ctx.web.registerSearchProvider(routedSearchProvider as never);
+
+  const searchModeRuntime = new SearchModeRuntime(() => routedSearchProvider.available());
+  const responses = createResponsesSearch(ctx, searchModeRuntime, () => readConfig().enabled !== false);
+  ctx.effect(() => responses.dispose, "dsh-web-tools: Responses search");
+
+  // Only model-facing web_search calls opt into Alpha. Settings probes and
+  // web_fetch recovery keep the Web Tools routing, cache and fallback chain.
+  ctx.web.registerSearchProvider({
+    id: PROVIDER_ID,
+    available: () => routedSearchProvider.available() || responses.hasRoute(),
+    ready: async (provider) => routedSearchProvider.available() || responses.hasRoute(provider),
+    search: async (request, signal) => {
+      const alpha = responses.currentAlpha(request.llmProvider);
+      if (alpha) return alphaSearch(alpha.target, alpha.sessionId, request, secureTransport, signal);
+      return routedSearchProvider.search(request, signal);
+    },
+  });
 
   // Wrap fetch provider with SpecializedSourceRouter
   const routedFetchProvider = {
@@ -764,14 +781,11 @@ export function apply(ctx: WebToolsContext, config?: unknown) {
       return platforms.xiaohongshu !== false || platforms.x !== false;
     },
   );
-  const searchModeRuntime = new SearchModeRuntime(() => routedSearchProvider.available());
-  const responses = createResponsesSearch(ctx, searchModeRuntime, () => readConfig().enabled !== false);
-  ctx.effect(() => responses.dispose, "dsh-web-tools: Responses native search");
   ctx.effect(
     () =>
       installSearchModeRuntime(
         ctx,
-        { searchAvailable: () => routedSearchProvider.available(), nativeSearch: responses },
+        { searchAvailable: () => routedSearchProvider.available(), responses },
         searchModeRuntime,
         searchModeMessages,
       ),
@@ -786,9 +800,9 @@ export function apply(ctx: WebToolsContext, config?: unknown) {
       searchModeRuntime.setMode(sessionId, mode);
       return viewSearchMode(sessionId);
     },
-    setNative: (sessionId: string, enabled: boolean) => {
+    setBackend: (sessionId: string, backend: SearchBackend) => {
       if (!responses.supports(sessionId)) throw new Error("Responses search unavailable for this model");
-      searchModeRuntime.setNativeSearch(sessionId, enabled);
+      searchModeRuntime.setBackend(sessionId, backend);
       return viewSearchMode(sessionId);
     },
   };

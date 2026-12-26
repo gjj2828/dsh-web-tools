@@ -82,9 +82,11 @@ export interface WebToolsWebSeam {
     registerSearchProvider(provider: {
         id: string;
         available(): boolean;
+        ready?(provider?: string): Promise<boolean>;
         search(request: {
             query: string;
             maxResults?: number;
+            llmProvider?: string;
         }, signal?: AbortSignal): Promise<{
             content?: string;
             sources: Array<{

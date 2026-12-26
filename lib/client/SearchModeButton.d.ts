@@ -1,4 +1,4 @@
-import { type SearchMode } from "./api.ts";
+import { type SearchBackend, type SearchMode } from "./api.ts";
 /** Props the session-scoped seat supplies plus localized copy. */
 interface Props {
     sessionId: string;
@@ -7,11 +7,14 @@ interface Props {
     descriptions?: Record<SearchMode, string>;
     /** Heading inside the menu. */
     menuLabel?: string;
-    nativeLabel: string;
-    nativeDescription: string;
-    nativeShort: string;
+    backendLabel: string;
+    backends: Record<SearchBackend, {
+        label: string;
+        description: string;
+        short: string;
+    }>;
     /** Shown instead of a mode name when no search provider is usable. */
     unavailableLabel?: string;
 }
-export declare function SearchModeButton({ sessionId, labels, descriptions, menuLabel, nativeLabel, nativeDescription, nativeShort, unavailableLabel, }: Props): import("react").JSX.Element;
+export declare function SearchModeButton({ sessionId, labels, descriptions, menuLabel, backendLabel, backends, unavailableLabel, }: Props): import("react").JSX.Element;
 export {};

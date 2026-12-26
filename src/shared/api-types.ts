@@ -201,6 +201,7 @@ export interface CredentialsView {
  * Host-owned state, so it survives browser refresh / relaunch.
  */
 export type SearchMode = "auto" | "required" | "off";
+export type SearchBackend = "web-tools" | "native" | "alpha";
 
 /**
  * The click/keyboard cycle shared by the button and the `/search` command:
@@ -217,6 +218,8 @@ export function nextSearchMode(mode: SearchMode): SearchMode {
 export interface SearchModeView {
   mode: SearchMode;
   /** Omitted unless the current model supports the Responses request hook. */
+  backend?: SearchBackend;
+  /** Compatibility with clients using the original checkbox. */
   nativeSearch?: boolean;
   /** True when there is currently a usable search provider (button gray-out). */
   available: boolean;

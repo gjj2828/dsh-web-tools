@@ -95,10 +95,13 @@ const CSS = `
 /* ---- menu ------------------------------------------------------------- */
 .wt-sm-menu {
   position: absolute;
-  left: 0;
+  left: var(--wt-menu-left, 0px);
   bottom: calc(100% + 6px);
   z-index: 60;
   min-width: 296px;
+  box-sizing: border-box;
+  max-height: min(540px, var(--wt-menu-height, 65dvh));
+  overflow-y: auto;
   max-width: min(360px, calc(100vw - 32px));
   padding: 6px;
   border: 1px solid var(--dsw-alias-border-l2);
@@ -172,31 +175,28 @@ const CSS = `
   height: 20px;
   color: var(--dsw-alias-label-primary);
 }
-.wt-sm-separator {
-  margin: 4px 8px;
+.wt-sm-backends {
+  margin-top: 4px;
+  padding-top: 2px;
   border-top: 1px solid var(--dsw-alias-border-l2);
 }
-.wt-sm-item[role="menuitemcheckbox"] {
+.wt-sm-backends .wt-sm-item {
   grid-template-columns: 18px minmax(0, 1fr);
 }
 .wt-sm-item:disabled {
   cursor: default;
   opacity: 0.55;
 }
-.wt-sm-checkbox {
-  display: grid;
-  place-items: center;
+.wt-sm-radio {
   box-sizing: border-box;
   width: 16px;
   height: 16px;
   margin: 2px 1px;
   border: 1px solid var(--dsw-alias-label-tertiary);
-  border-radius: 4px;
+  border-radius: 50%;
 }
-.wt-sm-item[aria-checked="true"] .wt-sm-checkbox {
-  background: var(--dsw-alias-state-business-primary);
-  border-color: transparent;
-  color: var(--dsw-alias-bg-layer-1);
+.wt-sm-item[aria-checked="true"] .wt-sm-radio {
+  border: 5px solid var(--dsw-alias-state-business-primary);
 }
 
 /* Mobile: the composer row is an anonymous size container. Below 460px keep a
@@ -240,8 +240,8 @@ export const searchModeCss = {
   itemLabel: "wt-sm-item-label",
   itemDescription: "wt-sm-item-description",
   itemCheck: "wt-sm-item-check",
-  separator: "wt-sm-separator",
-  checkbox: "wt-sm-checkbox",
+  backends: "wt-sm-backends",
+  radio: "wt-sm-radio",
 };
 
 /** Inject the stylesheet once (idempotent, HMR-safe). */

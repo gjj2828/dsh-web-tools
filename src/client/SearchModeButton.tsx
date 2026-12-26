@@ -19,9 +19,9 @@
  * confirmation, and `onMouseDown` on the trigger keeps the composer caret.
  * @module
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { GlobeIcon, WifiOffIcon, EarthIcon, ChevronDownIcon, CheckIcon } from "./lucide-icons.tsx";
-import { api, type SearchMode, type SearchModeView } from "./api.ts";
+import { api, type SearchBackend, type SearchMode, type SearchModeView } from "./api.ts";
 import { searchModeCss, adoptSearchModeStyles } from "./SearchModeButton.css.ts";
 
 /** Props the session-scoped seat supplies plus localized copy. */
@@ -32,9 +32,8 @@ interface Props {
   descriptions?: Record<SearchMode, string>;
   /** Heading inside the menu. */
   menuLabel?: string;
-  nativeLabel: string;
-  nativeDescription: string;
-  nativeShort: string;
+  backendLabel: string;
+  backends: Record<SearchBackend, { label: string; description: string; short: string }>;
   /** Shown instead of a mode name when no search provider is usable. */
   unavailableLabel?: string;
 }
@@ -68,14 +67,13 @@ export function SearchModeButton({
   labels = DEFAULT_LABELS,
   descriptions = DEFAULT_DESCRIPTIONS,
   menuLabel = "联网模式",
-  nativeLabel,
-  nativeDescription,
-  nativeShort,
+  backendLabel,
+  backends,
   unavailableLabel = "没有可用的搜索源",
 }: Props) {
   const [view, setView] = useState<SearchModeView>();
-  const { mode, available = true, nativeSearch } = view ?? {};
-  const canOpen = available || nativeSearch !== undefined;
+  const { mode, available = true, backend } = view ?? {};
+  const canOpen = available || backend !== undefined;
   const [pending, setPending] = useState(false);
   const [open, setOpen] = useState(false);
 
@@ -87,6 +85,22 @@ export function SearchModeButton({
   // One GET at a time.
   const inFlight = useRef(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  // The empty-conversation composer is near the middle of the window.
+  // Keep the expanded menu above it and within narrow or short viewports.
+  useLayoutEffect(() => {
+    const anchor = wrapRef.current;
+    if (!open || !anchor) return;
+    const fit = () => {
+      const rect = anchor.getBoundingClientRect();
+      anchor.style.setProperty("--wt-menu-height", Math.max(100, rect.top - 18) + "px");
+      anchor.style.setProperty("--wt-menu-left", Math.min(0, window.innerWidth - rect.left - 12 - (menuRef.current?.offsetWidth ?? 0)) + "px");
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [open, backend]);
 
   // Inject the one-time stylesheet so the class names in the JSX resolve.
   useEffect(() => {
@@ -175,9 +189,10 @@ export function SearchModeButton({
     return () => window.removeEventListener("keydown", onKeyDown);
   });
 
-  const choose = async (next: SearchMode | boolean) => {
-    if (typeof next === "string") setOpen(false);
-    if (!view || pendingRef.current || !canOpen || next === mode) return;
+  const choose = async (next: SearchMode | SearchBackend) => {
+    const isMode = next === "auto" || next === "off" || next === "required";
+    if (isMode) setOpen(false);
+    if (!view || pendingRef.current || !canOpen || next === mode || next === backend) return;
     // An earlier poll must not overwrite a newer choice after the POST settles.
     const currentGeneration = ++generation.current;
     inFlight.current = false;
@@ -185,12 +200,12 @@ export function SearchModeButton({
     // Optimistic switch: the label flips immediately (no toast, no spinner).
     setPending(true);
     pendingRef.current = true;
-    setView(typeof next === "boolean" ? { ...view, nativeSearch: next } : { ...view, mode: next });
+    setView(isMode ? { ...view, mode: next } : { ...view, backend: next });
 
     try {
-      const updated = typeof next === "boolean"
-        ? await api.nativeSearchSet(sessionId, next)
-        : await api.searchModeSet(sessionId, next);
+      const updated = isMode
+        ? await api.searchModeSet(sessionId, next)
+        : await api.searchBackendSet(sessionId, next);
       if (generation.current !== currentGeneration) return;
       setView(updated);
     } catch {
@@ -205,7 +220,7 @@ export function SearchModeButton({
   };
 
   const shownLabel = !canOpen ? unavailableLabel
-    : nativeSearch && current !== "off" ? `${labels[current]} · ${nativeShort}`
+    : backend && backend !== "web-tools" && current !== "off" ? `${labels[current]} · ${backends[backend].short}`
     : !available && current !== "off" ? menuLabel : labels[current];
 
   return (
@@ -240,7 +255,7 @@ export function SearchModeButton({
       </button>
 
       {open && (
-        <div className={searchModeCss.menu} role="menu" aria-label={menuLabel}>
+        <div ref={menuRef} className={searchModeCss.menu} role="menu" aria-label={menuLabel}>
           <div className={searchModeCss.menuTitle}>{menuLabel}</div>
           {MODES.map((candidate) => {
             const selected = candidate === current;
@@ -267,28 +282,27 @@ export function SearchModeButton({
               </button>
             );
           })}
-          {nativeSearch !== undefined && (
-            <>
-              <div className={searchModeCss.separator} role="separator" />
-              <button
-                type="button"
-                role="menuitemcheckbox"
-                aria-checked={nativeSearch}
-                className={searchModeCss.item}
-                disabled={pending || current === "off"}
-                onClick={() => void choose(!nativeSearch)}
-              >
-                <span className={searchModeCss.checkbox} aria-hidden>
-                  {nativeSearch && <CheckIcon size={14} />}
-                </span>
-                <span className={searchModeCss.itemText}>
-                  <span className={searchModeCss.itemLabel}>{nativeLabel}</span>
-                  <span className={searchModeCss.itemDescription}>
-                    {current === "off" ? descriptions.off : nativeDescription}
+          {backend !== undefined && (
+            <div role="group" aria-label={backendLabel} className={searchModeCss.backends}>
+              <div className={searchModeCss.menuTitle}>{backendLabel}</div>
+              {(["web-tools", "native", "alpha"] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={backend === id}
+                  className={searchModeCss.item}
+                  disabled={pending || current === "off"}
+                  onClick={() => void choose(id)}
+                >
+                  <span className={searchModeCss.radio} aria-hidden />
+                  <span className={searchModeCss.itemText}>
+                    <span className={searchModeCss.itemLabel}>{backends[id].label}</span>
+                    <span className={searchModeCss.itemDescription}>{backends[id].description}</span>
                   </span>
-                </span>
-              </button>
-            </>
+                </button>
+              ))}
+            </div>
           )}
         </div>
       )}

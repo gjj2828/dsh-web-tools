@@ -101,9 +101,12 @@ export function apply(ctx: any) {
       sessionId: props.sessionId,
       unavailableLabel: t("searchModeUnavailable"),
       menuLabel: t("searchModeMenuLabel"),
-      nativeLabel: t("searchNativeLabel"),
-      nativeDescription: t("searchNativeDesc"),
-      nativeShort: t("searchNativeShort"),
+      backendLabel: t("searchBackend"),
+      backends: {
+        "web-tools": { label: "Web Tools", description: t("searchWebToolsDesc"), short: "Web Tools" },
+        native: { label: t("searchNativeLabel"), description: t("searchNativeDesc"), short: t("searchNativeShort") },
+        alpha: { label: "Alpha Search", description: t("searchAlphaDesc"), short: "Alpha" },
+      },
       labels: {
         auto: t("searchModeAuto"),
         required: t("searchModeRequired"),

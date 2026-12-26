@@ -4,12 +4,19 @@
  * adapter structurally so installations without pi-ai keep working.
  */
 import type { WebToolsContext } from "./context-types.ts";
+import { mergeAlphaHeaders, type AlphaAuth, type AlphaTarget } from "./alpha-search.ts";
 import type { StreamChunk } from "@deepseek-ai/dsh-llm";
 import { ResponsesCitations, type ResponsesEvent } from "./responses-citations.ts";
 import { webResearchCompleted, type SearchModeRuntime, type TurnState } from "./search-mode-runtime.ts";
 
 export interface ModelSelection { provider: string; model: string }
-interface Model { api: string }
+interface Model { api: string; baseUrl: string; headers?: Record<string, string> }
+interface Profile {
+  api?: string;
+  apiKeyEnv?: string;
+  headers?: Record<string, string>;
+  piProvider?: { getModels(): readonly Model[] };
+}
 interface Tool { name?: string; type?: string }
 interface Payload { tools?: Tool[]; tool_choice?: string | Tool }
 interface Context {
@@ -21,7 +28,9 @@ interface Options {
   onProviderStreamEvent?(event: ResponsesEvent, model: Model): Promise<void> | void;
 }
 interface Snapshot {
+  profiles?: ReadonlyMap<string, Profile>;
   models: {
+    getAuth?(model: Model, options: { apiKey?: string; signal?: AbortSignal }): Promise<{ auth: AlphaAuth } | undefined>;
     getModel(provider: string, model: string): Model | undefined;
     streamSimple(model: Model, context: Context, options?: Options): unknown;
   };
@@ -31,6 +40,7 @@ interface Adapter {
   streamWithSnapshot(request: ModelSelection & { sessionId?: string; purpose?: string }, snapshot: Snapshot): AsyncIterable<StreamChunk>;
 }
 interface Agents {
+  currentInitiator?(): { id: string } | undefined;
   get(id: string): { model?: { current(): ModelSelection | undefined } } | undefined;
 }
 interface Llm {
@@ -122,9 +132,10 @@ export function createResponsesSearch(ctx: WebToolsContext, runtime: SearchModeR
     const llm = ctx.get("llm") as Llm | undefined;
     const adapter = llm?.adapters?.get(selection.provider)?.adapter;
     if (typeof adapter?.current !== "function" || typeof adapter.streamWithSnapshot !== "function" || !Object.isExtensible(adapter)) return;
-    const models = adapter.current().models;
-    if (typeof models.streamSimple === "function" && models.getModel(selection.provider, selection.model)?.api === RESPONSES) {
-      return adapter;
+    const snapshot = adapter.current();
+    const model = snapshot.models.getModel(selection.provider, selection.model);
+    if (typeof snapshot.models.streamSimple === "function" && model?.api === RESPONSES) {
+      return { adapter, snapshot, model };
     }
   }
 
@@ -137,9 +148,60 @@ export function createResponsesSearch(ctx: WebToolsContext, runtime: SearchModeR
     }
   }
 
+  // DSH checks provider readiness before the first step and before the user
+  // picks a backend. A Responses route can search even with no local sources.
+  function hasRoute(provider?: string): boolean {
+    if (disposed || !enabled()) return false;
+    const adapters = (ctx.get("llm") as Llm | undefined)?.adapters;
+    if (!adapters) return false;
+    for (const [id, { adapter }] of adapters) {
+      if (provider !== undefined && id !== provider) continue;
+      try {
+        const profile = adapter.current?.().profiles?.get(id);
+        if (profile?.api === RESPONSES || profile?.piProvider?.getModels().some(m => m.api === RESPONSES)) return true;
+      } catch {
+        // Other adapters need not expose a pi-ai snapshot.
+      }
+    }
+    return false;
+  }
+
+  function alphaTarget(selection?: ModelSelection): AlphaTarget | undefined {
+    if (!selection) return;
+    const resolved = resolve(selection);
+    if (!resolved) return;
+    const { snapshot, model } = resolved;
+    const profile = snapshot.profiles?.get(selection.provider);
+    return {
+      provider: selection.provider, model: selection.model, baseUrl: model.baseUrl,
+      async auth(signal) {
+        const ref = profile?.apiKeyEnv;
+        const apiKey = ref ? (await ctx.credentials.resolve(ref))?.value?.trim() : undefined;
+        // Never fall through to ambient auth when DSH named a credential.
+        if (ref && !apiKey) throw new Error("Missing model credential");
+        const auth = (await snapshot.models.getAuth?.(model, { apiKey, signal }))?.auth;
+        const headers = mergeAlphaHeaders(model.headers, auth?.headers, profile?.headers);
+        return { apiKey: apiKey ?? auth?.apiKey, baseUrl: auth?.baseUrl, headers };
+      },
+    };
+  }
+
+  function currentAlpha(llmProvider?: string) {
+    const agents = ctx.get("agents") as Agents | undefined;
+    const sessionId = agents?.currentInitiator?.()?.id;
+    if (!sessionId) return;
+    const target = runtime.getTurn(sessionId)?.alphaSearch;
+    if (!target) return;
+    if (disposed || !enabled() || runtime.isOff(sessionId)) throw new Error("Alpha Search is disabled.");
+    if (llmProvider !== undefined && llmProvider !== target.provider) {
+      throw new Error("Alpha Search provider changed during this step.");
+    }
+    return { sessionId, target };
+  }
+
   function prepare(selection?: ModelSelection): boolean {
     try {
-      const adapter = resolve(selection);
+      const adapter = resolve(selection)?.adapter;
       if (!adapter) return false;
       if (hooks.has(adapter)) return true;
       // Both prepareCall().stream and stream() dispatch here. Shadow the
@@ -171,6 +233,9 @@ export function createResponsesSearch(ctx: WebToolsContext, runtime: SearchModeR
 
   return {
     supports,
+    hasRoute,
+    alphaTarget,
+    currentAlpha,
     prepare,
     dispose() {
       disposed = true;

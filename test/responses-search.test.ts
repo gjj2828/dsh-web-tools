@@ -38,9 +38,10 @@ function setup() {
   };
   let call: { descriptor: any; input: any; options: any };
   const snapshot = {
+    profiles: new Map([[model.provider, { api: "openai-responses", apiKeyEnv: "GATEWAY_API_KEY", headers: { "x-route": "a" } }]]),
     models: {
       getModel(provider: string, id: string) {
-        return { api: provider === model.provider && id === model.model ? "openai-responses" : "openai-completions" };
+        return { baseUrl: "https://model.test/v1", api: provider === model.provider && id === model.model ? "openai-responses" : "openai-completions" };
       },
       streamSimple(descriptor: any, input: any, options: any) {
         call = { descriptor, input, options };
@@ -56,19 +57,25 @@ function setup() {
     }
   }
   const adapter = new Adapter();
+  let initiator: { id: string } | undefined = agent;
   const services = {
     llm: { adapters: new Map([["gateway", { adapter }]]) },
-    agents: { get: (id: string) => id === agent.id ? agent : undefined },
+    agents: { get: (id: string) => id === agent.id ? agent : undefined, currentInitiator: () => initiator },
   };
-  const ctx: any = { get: (name: keyof typeof services) => services[name], on: agent.ctx.on };
+  const ctx: any = {
+    credentials: { resolve: async (ref: string) => ref === "GATEWAY_API_KEY" ? { value: "local-key" } : undefined },
+    get: (name: keyof typeof services) => services[name],
+    on: agent.ctx.on,
+  };
   const responses = createResponsesSearch(ctx, runtime, () => enabled);
   const stop = installSearchModeRuntime(ctx, {
     searchAvailable: () => false,
-    nativeSearch: responses,
+    responses,
   }, runtime, createSearchModeMessages(input => input));
   listeners.get("agent/created")!({ agent });
   return {
     runtime, responses, adapter,
+    initiateAs(id?: string) { initiator = id ? { id } : undefined; },
     select(next: typeof selection) { selection = next; },
     disable() { enabled = false; },
     guard: (name: string) => guard({ name }),
@@ -88,11 +95,11 @@ test("only the selected Responses model offers an opt-in, even without a local p
   const h = setup();
   assert.equal(h.responses.supports("s"), true);
   assert.equal(h.responses.supports("other"), false);
-  assert.deepEqual(h.runtime.view("s", true), { mode: "auto", available: false, nativeSearch: false });
+  assert.deepEqual(h.runtime.view("s", true), { mode: "auto", available: false, backend: "web-tools", nativeSearch: false });
   await h.step(1);
   assert.equal(h.send().input, context);
-  h.runtime.setNativeSearch("s", true);
-  assert.deepEqual(h.runtime.view("s", true), { mode: "auto", available: true, nativeSearch: true });
+  h.runtime.setBackend("s", "native");
+  assert.deepEqual(h.runtime.view("s", true), { mode: "auto", available: true, backend: "native", nativeSearch: true });
   h.select({ ...model, model: "other" });
   assert.equal(h.responses.supports("s"), false);
   await h.step(2);
@@ -105,7 +112,7 @@ test("only the selected Responses model offers an opt-in, even without a local p
 
 test("native search replaces only the local declaration and preserves previous hooks and history", async () => {
   const h = setup();
-  h.runtime.setNativeSearch("s", true);
+  h.runtime.setBackend("s", "native");
   await h.step(1);
   const native = { type: "web_search", search_context_size: "low" };
   const { descriptor, input, options } = h.send({
@@ -122,7 +129,7 @@ test("native search replaces only the local declaration and preserves previous h
   assert.equal(h.send({}, { sessionId: "other" }).input, context);
   assert.equal(h.send({}, { purpose: "title" }).input, context);
   assert.equal(h.send({}, { model: "other" }).input, context);
-  h.runtime.setNativeSearch("s", false);
+  h.runtime.setBackend("s", "web-tools");
   await h.step(1, 2);
   assert.notEqual(h.send().input, context);
   await h.step(2);
@@ -134,7 +141,7 @@ test("native search replaces only the local declaration and preserves previous h
 
 test("required mode counts native search events and off wins over a checked preference", async () => {
   const h = setup();
-  h.runtime.setNativeSearch("s", true);
+  h.runtime.setBackend("s", "native");
   h.runtime.setMode("s", "required");
   for (const [index, event] of [
     { type: "response.web_search_call.completed" },
@@ -194,4 +201,53 @@ test("late URL citations appear once in both streamed and saved text without ext
   assert.equal(result[1].text, "\n\n[1 · two.test](<https://two.test/useful>)");
   assert.equal(result[2].block.text, text + result[1].text);
   assert.equal(result[2].index, 3);
+});
+
+test("Alpha uses the active step's provider without injecting a hosted tool, and isolates session and mode changes", async () => {
+  const h = setup();
+  h.runtime.setMode("s", "required");
+  h.runtime.setBackend("s", "alpha");
+  assert.deepEqual(h.runtime.view("s", true), { mode: "required", backend: "alpha", nativeSearch: false, available: true });
+  assert.equal(h.runtime.view("other", true).backend, "web-tools");
+  const entered = await h.step(1);
+  assert.doesNotMatch(entered.messages[0].content[0].text, /小红书/);
+  assert.equal(h.guard("web_search"), undefined);
+  assert.equal(h.send().input, context);
+  assert.ok(h.responses.hasRoute(model.provider));
+  assert.equal(h.responses.hasRoute("unknown"), false);
+  for (const id of ["other", undefined]) {
+    h.initiateAs(id);
+    assert.equal(h.responses.currentAlpha(model.provider), undefined);
+    assert.match(h.guard("web_search"), /No query was sent/);
+  }
+  h.initiateAs("s");
+  const route = h.responses.currentAlpha(model.provider)!;
+  assert.equal(route.sessionId, "s");
+  assert.equal(route.target.model, model.model);
+  assert.equal(route.target.baseUrl, "https://model.test/v1");
+  assert.equal((await route.target.auth()).apiKey, "local-key");
+  assert.equal((await route.target.auth()).headers?.["x-route"], "a");
+  assert.throws(() => h.responses.currentAlpha("mismatched"), /provider/);
+  h.runtime.setBackend("s", "native");
+  await h.step(1, 2);
+  assert.ok(h.responses.currentAlpha());
+  h.runtime.markSearchResult("s", true);
+  h.finish(1);
+  await h.step(2);
+  assert.equal(h.responses.currentAlpha(), undefined);
+  assert.notEqual(h.send().input, context);
+  h.runtime.setBackend("s", "alpha");
+  h.select({ ...model, model: "other" });
+  await h.step(3);
+  assert.equal(h.responses.currentAlpha(), undefined);
+  assert.equal(h.runtime.view("s", h.responses.supports("s")).backend, undefined);
+  h.select(model);
+  await h.step(4);
+  assert.ok(h.responses.currentAlpha());
+  h.runtime.setMode("s", "off");
+  assert.match(h.guard("web_search"), /OFF/);
+  await h.step(5);
+  assert.equal(h.responses.currentAlpha(), undefined);
+  h.dispose();
+  assert.equal(h.runtime.view("s", true).backend, "web-tools");
 });

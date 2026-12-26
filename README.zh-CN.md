@@ -71,15 +71,21 @@ dsh plugin --profile web add "github:gjj2828/dsh-web-tools#feat/responses-native
   - **关闭联网**：从当前会话彻底移除联网工具并拦截调用，适合纯本地保密对话（重开历史会话也会保留你上次设好的开关状态）。
 - **搜小红书 / X**：在问题前加 `小红书:` 或 `X:`（例如 `小红书: 京都三天两夜清静路线`），就会走本地社媒会话检索（**小红书请务必用小号、低频使用**）。
 
-#### 在 Responses 模型上使用内置搜索
+#### Responses 模型的搜索方式
 
-选择通过 `openai-responses` 接入的模型，点击输入框左下角的联网模式按钮，勾选 **使用模型内置搜索**。无需另装搜索插件或配置第三方搜索源。模型和端点都要支持原生 `web_search`，搜索费用和配额由模型服务商决定。
+选择通过 `openai-responses` 接入的模型，打开输入框左下角的联网模式菜单，在 **搜索方式** 中选择一项。
 
-- **默认不勾选**。取消勾选或切到其他协议时，继续使用 Web Tools 的搜索源、自动回退和社媒路由。
-- 勾选后，**智能联网** 由模型按需搜索，**始终联网** 要求每轮搜索，**关闭联网** 优先禁用联网。内置搜索仅替换 `web_search`，网页读取仍可使用 `web_fetch` 和 `web_read`。
-- 选项按会话生效，下一轮开始时读取。切回 Responses 模型会沿用当前会话的选择。会话卸载或 DSH 重启后默认不勾选。
+| 搜索方式 | 工作方式 |
+| --- | --- |
+| **Web Tools**（默认） | 使用插件设置中的搜索源、回退顺序和社媒路由。 |
+| **模型内置搜索** | 在 `/v1/responses` 请求中启用服务商托管的 `web_search` 工具。 |
+| **Alpha Search** | 模型调用本地 `web_search` 时，插件向当前模型的 API 基址追加 `/alpha/search` 并单独发送 POST 请求。基址为 `https://example.com/v1` 时，请求路径为 `/v1/alpha/search`。 |
 
-选项依赖 DSH 的 pi-ai 适配器。协议不匹配或适配器缺少所需接口时不显示。若兼容网关拒绝原生工具，取消勾选即可恢复原来的搜索方式。实现参考了 [Xujiayao/dsh-openai-responses-search](https://github.com/Xujiayao/dsh-openai-responses-search)。
+后两种方式各自需要网关支持，服务商可能额外收费。Alpha Search 沿用当前模型的鉴权，发送会话 ID、模型名、搜索词与联网设置，不附加聊天记录。多条搜索词会分别发起请求。它接收 `output` 正文和可选的 `results` 来源列表。若网关拒绝请求，请检查权限或手动切回 Web Tools。插件不会自动将搜索词转发给其他搜索源。使用内网或 HTTP 网关时，请先在 Web Tools 中授权对应的主机和端口。
+
+- **智能联网** 由模型按需搜索，**始终联网** 要求每轮联网查询，**关闭联网** 优先禁用联网。切换搜索方式仅影响 `web_search`，仍可用 `web_fetch` 和 `web_read` 读取网页。
+- 选择按会话保存，下一轮生效。切换到其他协议时自动使用 Web Tools，切回 Responses 时恢复原选择。会话卸载或 DSH 重启后恢复默认。
+- 搜索方式依赖 DSH 的 pi-ai 适配器。协议不匹配或适配器缺少所需接口时不显示。实现参考了 [Xujiayao/dsh-openai-responses-search](https://github.com/Xujiayao/dsh-openai-responses-search) 和 [Codex 独立搜索协议](https://github.com/openai/codex/blob/main/codex-rs/codex-api/src/search.rs)。
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/A3Boy/dsh-web-tools/main/assets/searchOrderAndRouting.png" width="860" alt="搜索源顺序与并发策略设置" />

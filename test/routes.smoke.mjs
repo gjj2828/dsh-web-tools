@@ -65,7 +65,7 @@ const deps = {
     return {
       view: (sessionId) => ({ mode, available: true }),
       set: (sessionId, next) => { mode = next; return { mode, available: true }; },
-      setNative: (sessionId, nativeSearch) => ({ mode, available: true, nativeSearch }),
+      setBackend: (sessionId, backend) => ({ mode, available: true, backend, nativeSearch: backend === "native" }),
     };
   })(),
 };
@@ -343,9 +343,13 @@ test("search-mode/set accepts a separate native search preference without changi
   const { body } = await call("search-mode/get", { sessionId });
   for (const nativeSearch of [true, false]) {
     const result = await call("search-mode/set", { sessionId, nativeSearch });
-    assert.deepEqual(result.body.value, { ...body.value, nativeSearch });
+    assert.deepEqual(result.body.value, { ...body.value, nativeSearch, backend: nativeSearch ? "native" : "web-tools" });
   }
-  for (const invalid of [{ nativeSearch: "true" }, { nativeSearch: null }, { mode: "off", nativeSearch: true }]) {
+  for (const backend of ["web-tools", "alpha", "native"]) {
+    const result = await call("search-mode/set", { sessionId, backend });
+    assert.deepEqual(result.body.value, { ...body.value, backend, nativeSearch: backend === "native" });
+  }
+  for (const invalid of [{ backend: "other" }, { backend: "alpha", mode: "auto" }, { backend: "alpha", nativeSearch: false }, { nativeSearch: "true" }, { nativeSearch: null }, { mode: "off", nativeSearch: true }]) {
     const result = await call("search-mode/set", { sessionId, ...invalid });
     assert.equal(result.body.ok, false);
   }

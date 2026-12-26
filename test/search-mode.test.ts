@@ -403,7 +403,7 @@ function turnState(overrides: Partial<TurnState> = {}): TurnState {
     turn: 1,
     required: true,
     disabled: false,
-    nativeRequested: false,
+    requestedBackend: "web-tools",
     nativeSearch: false,
     webSearchCompleted: false,
     webSearchSucceeded: false,
@@ -531,6 +531,10 @@ test("off mode deduplicates consecutive turns, restores mode across session resu
   };
 
   try {
+    r.setMode("s-resume-off", "off");
+    assert.equal(restrictedCount, 1, "hide declarations before DSH assembles step 1");
+    r.setMode("s-resume-off", "auto");
+    assert.equal(restrictedCount, 0, "restore declarations immediately when enabled");
     r.setMode("s-resume-off", "off");
     assert.equal((await step(1)).length, 1, "first off turn injects notice");
     assert.equal((await step(2)).length, 0, "consecutive off turn reuses visible notice");
