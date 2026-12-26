@@ -25,7 +25,6 @@ export declare const searchModeCss: {
     itemDescription: string;
     itemCheck: string;
     backends: string;
-    radio: string;
 };
 /** Inject the stylesheet once (idempotent, HMR-safe). */
 export declare function adoptSearchModeStyles(): void;

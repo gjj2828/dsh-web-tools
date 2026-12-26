@@ -62,6 +62,14 @@ function ModeIcon(props: { mode: SearchMode }) {
   return <GlobeIcon size={16} />;
 }
 
+function ItemCheck({ selected }: { selected: boolean }) {
+  return (
+    <span className={searchModeCss.itemCheck} aria-hidden>
+      {selected && <CheckIcon size={16} />}
+    </span>
+  );
+}
+
 export function SearchModeButton({
   sessionId,
   labels = DEFAULT_LABELS,
@@ -276,9 +284,7 @@ export function SearchModeButton({
                   <span className={searchModeCss.itemLabel}>{labels[candidate]}</span>
                   <span className={searchModeCss.itemDescription}>{descriptions[candidate]}</span>
                 </span>
-                <span className={searchModeCss.itemCheck} aria-hidden>
-                  {selected ? <CheckIcon size={16} /> : null}
-                </span>
+                <ItemCheck selected={selected} />
               </button>
             );
           })}
@@ -295,11 +301,11 @@ export function SearchModeButton({
                   disabled={pending || current === "off"}
                   onClick={() => void choose(id)}
                 >
-                  <span className={searchModeCss.radio} aria-hidden />
                   <span className={searchModeCss.itemText}>
                     <span className={searchModeCss.itemLabel}>{backends[id].label}</span>
                     <span className={searchModeCss.itemDescription}>{backends[id].description}</span>
                   </span>
+                  <ItemCheck selected={backend === id} />
                 </button>
               ))}
             </div>

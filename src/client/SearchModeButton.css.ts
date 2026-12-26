@@ -127,7 +127,7 @@ const CSS = `
   align-items: start;
   gap: 10px;
   width: 100%;
-  padding: 8px 8px;
+  padding: 6px 8px;
   border: none;
   border-radius: 8px;
   background: transparent;
@@ -173,7 +173,7 @@ const CSS = `
   align-items: center;
   justify-content: center;
   height: 20px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-state-business-primary);
 }
 .wt-sm-backends {
   margin-top: 4px;
@@ -181,22 +181,11 @@ const CSS = `
   border-top: 1px solid var(--dsw-alias-border-l2);
 }
 .wt-sm-backends .wt-sm-item {
-  grid-template-columns: 18px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) 16px;
 }
 .wt-sm-item:disabled {
   cursor: default;
   opacity: 0.55;
-}
-.wt-sm-radio {
-  box-sizing: border-box;
-  width: 16px;
-  height: 16px;
-  margin: 2px 1px;
-  border: 1px solid var(--dsw-alias-label-tertiary);
-  border-radius: 50%;
-}
-.wt-sm-item[aria-checked="true"] .wt-sm-radio {
-  border: 5px solid var(--dsw-alias-state-business-primary);
 }
 
 /* Mobile: the composer row is an anonymous size container. Below 460px keep a
@@ -241,7 +230,6 @@ export const searchModeCss = {
   itemDescription: "wt-sm-item-description",
   itemCheck: "wt-sm-item-check",
   backends: "wt-sm-backends",
-  radio: "wt-sm-radio",
 };
 
 /** Inject the stylesheet once (idempotent, HMR-safe). */
